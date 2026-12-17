@@ -69,6 +69,12 @@ Mini App read-only di port 8794 (config `ops.miniappPort`), reset data
 dengan mengetik RESET. Tanpa GMGN key semua kandidat skip tidak terukur
 (denominator tetap jalan); tanpa Jupiter key tidak ada posisi dibuka.
 
+Log pm2 harus langsung berisi baris `[migrasi … WIB] startup …`,
+status PumpPortal WS, tiap migrasi tercatat, dan heartbeat tiap
+`ops.heartbeatSec` detik. Log kosong = bot tidak jalan (bug deteksi
+main di bawah pm2 fork sudah diperbaiki; `npm test` mencetak demo
+berlabel `[DEMO]` yang tidak dicatat ke state bot).
+
 ## File
 
 - `config.json` — semua angka filter/trigger/security/trade/exit/ops.

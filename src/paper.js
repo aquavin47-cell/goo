@@ -19,11 +19,32 @@ export function freshState(cfg, now = Date.now()) {
     lastResetAt: null,
   };
 }
+export const DEMO_MINT = 'DemoMint1111111111111111111111111111111111';
 export function normalizeState(raw, cfg) {
   const s = freshState(cfg);
   if (!raw || raw.version !== s.version) return s;
-  return { ...s, ...raw, counters: { ...s.counters, ...(raw.counters || {}), rejects: { ...(raw.counters?.rejects || {}) }, byTrigger: { ...(raw.counters?.byTrigger || {}) } },
+  const out = { ...s, ...raw, counters: { ...s.counters, ...(raw.counters || {}), rejects: { ...(raw.counters?.rejects || {}) }, byTrigger: { ...(raw.counters?.byTrigger || {}) } },
     feed: { ...s.feed, ...(raw.feed || {}) } };
+  // Jaga-jaga: record demo tidak boleh pernah masuk sampel. Demo sendiri
+  // memakai state terpisah di memori dan tidak menulis state file, tapi
+  // bila state lama terlanjur mengandungnya, buang dan kembalikan PnL-nya.
+  const demoClosed = (out.closed || []).filter(r => r.mint === DEMO_MINT);
+  if (demoClosed.length || (out.open || []).some(p => p.mint === DEMO_MINT)) {
+    for (const r of demoClosed) {
+      out.balanceSol -= r.pnlSol || 0;
+      out.realizedPnlSol -= r.pnlSol || 0;
+      out.pnlTodaySol -= r.pnlSol || 0;
+      out.tradesToday = Math.max(0, out.tradesToday - 1);
+      out.counters.opened = Math.max(0, out.counters.opened - 1);
+    }
+    out.closed = out.closed.filter(r => r.mint !== DEMO_MINT);
+    out.open = out.open.filter(p => p.mint !== DEMO_MINT);
+    out.signals = (out.signals || []).filter(x => x.mint !== DEMO_MINT);
+    out.migrations = (out.migrations || []).filter(x => x.mint !== DEMO_MINT);
+    out.pending = (out.pending || []).filter(x => x.mint !== DEMO_MINT);
+    delete out.seenMints?.[DEMO_MINT];
+  }
+  return out;
 }
 export function rollDay(state, ts = Date.now()) {
   const k = dayKey(ts);

@@ -4,9 +4,9 @@ import { CONFIG } from '../src/config.js';
 import { evaluateFilter, evaluateSecurity, evaluateTrade, estimatedRoundtripCostSol } from '../src/gates.js';
 import { parseGmgnInfo, parseGmgnSecurity, parseDexPair, parseMintAccount, largestWalletPctFromAccounts } from '../src/data.js';
 import { entryWithSellProbe, _resetJupiterForTest } from '../src/jupiter.js';
-import { freshState, openPosition, exitDecision, applyPartialSell, rawFractionOf, finalizePosition, stats } from '../src/paper.js';
+import { freshState, normalizeState, DEMO_MINT, openPosition, exitDecision, applyPartialSell, rawFractionOf, finalizePosition, stats } from '../src/paper.js';
 import { summaryText, MINIAPP_PAGE } from '../src/miniapp.js';
-import { parseMigrationMessage } from '../src/index.js';
+import { parseMigrationMessage, isMainModule } from '../src/index.js';
 
 let n = 0;
 const ok = (name, fn) => { fn(); n += 1; console.log(`PASS ${name}`); };
@@ -149,6 +149,29 @@ await (async () => {
   assert.equal(noKey.ok, false);
   n += 1; console.log('PASS probe jual Jupiter');
 })();
+ok('deteksi main tahan pm2 fork (log kosong di VPS)', () => {
+  const url = 'file:///home/ubuntu/migrasi-paper/src/index.js';
+  // jalan langsung: node src/index.js
+  assert.equal(isMainModule(['node', '/home/ubuntu/migrasi-paper/src/index.js'], {}, url), true);
+  // di bawah pm2 fork: argv[1] wrapper pm2, env pm_id terisi -> main jalan
+  assert.equal(isMainModule(['node', '/usr/lib/pm2/lib/ProcessContainerFork.js'], { pm_id: '21' }, url), true);
+  // diimpor test: bukan main
+  assert.equal(isMainModule(['node', '/home/ubuntu/migrasi-paper/test/run.js'], {}, url), false);
+  assert.equal(isMainModule(['node'], {}, url), false);
+});
+ok('record demo dibuang dari state, PnL dikembalikan', () => {
+  const s = freshState(cfg);
+  s.closed.push({ mint: DEMO_MINT, symbol: 'DEMO', pnlSol: -0.0008, netPct: -2.67 });
+  s.balanceSol -= 0.0008; s.realizedPnlSol -= 0.0008; s.pnlTodaySol -= 0.0008;
+  s.tradesToday = 1; s.counters.opened = 1; s.seenMints[DEMO_MINT] = 1;
+  const out = normalizeState(s, cfg);
+  assert.equal(out.closed.length, 0);
+  assert.ok(Math.abs(out.balanceSol - cfg.paper.capitalSol) < 1e-9);
+  assert.equal(out.realizedPnlSol, 0);
+  assert.equal(out.tradesToday, 0);
+  assert.equal(out.counters.opened, 0);
+  assert.equal(out.seenMints[DEMO_MINT], undefined);
+});
 ok('tidak ada jalur live di src', () => {
   const banned = ['sendTransaction', 'Keypair', 'signTransaction', 'trade-local', 'privateKey'];
   for (const f of readdirSync(new URL('../src/', import.meta.url))) {

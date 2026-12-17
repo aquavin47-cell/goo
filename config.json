@@ -68,7 +68,9 @@
     "miniappPort": 8794,
     "rpcTimeoutMs": 15000,
     "solanaRpcUrl": "https://api.mainnet-beta.solana.com",
-    "stateFile": "data/state.json"
+    "stateFile": "data/state.json",
+    "heartbeatSec": 60,
+    "_heartbeatSec": "[Kita] log heartbeat status feed/funnel tiap sekian detik supaya log pm2 tidak pernah kosong diam-diam"
   },
   "paper": {
     "_capitalSol": "[Kita] modal paper awal",

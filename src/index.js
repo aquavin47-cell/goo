@@ -10,18 +10,22 @@ import { evaluateFilter, evaluateSecurity, evaluateTrade, shadowLabels } from '.
 import { fetchGmgn, fetchDex, fetchMintSecurity, fetchLargestWalletPct, fetchCurveBuyers, gmgnEnabled, gmgnStats } from './data.js';
 import { entryWithSellProbe, jupiterQuote, jupiterEnabled } from './jupiter.js';
 import { freshState, normalizeState, resetState, rollDay, countReject, openPosition,
-  exitDecision, applyPartialSell, rawFractionOf, finalizePosition } from './paper.js';
+  exitDecision, applyPartialSell, rawFractionOf, finalizePosition, DEMO_MINT } from './paper.js';
 import { startMiniApp, summaryText, exitPlanText } from './miniapp.js';
 
 const cfg = CONFIG;
-const log = (...a) => console.log(`[migrasi]`, ...a);
+const stamp = () => new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
+const log = (...a) => console.log(`[migrasi ${stamp()} WIB]`, ...a);
+const logErr = (...a) => console.error(`[migrasi ${stamp()} WIB] ERROR`, ...a);
 const statePath = join(ROOT_DIR, cfg.ops.stateFile);
-let state = loadState();
+// State hanya dimuat saat bot benar-benar jalan (main), bukan saat
+// --demo/--smoke/test mengimpor modul ini. Demo tidak menyentuh state file.
+let state = freshState(cfg);
 let saveTimer = null;
 function loadState() {
   try {
     if (existsSync(statePath)) return normalizeState(JSON.parse(readFileSync(statePath, 'utf8')), cfg);
-  } catch (e) { log(`state tidak terbaca, mulai bersih: ${e.message}`); }
+  } catch (e) { logErr(`state tidak terbaca, mulai bersih: ${e.message}`); }
   return freshState(cfg);
 }
 function saveState() {
@@ -31,7 +35,7 @@ function saveState() {
       mkdirSync(dirname(statePath), { recursive: true });
       writeFileSync(`${statePath}.tmp`, JSON.stringify(state));
       renameSync(`${statePath}.tmp`, statePath);
-    } catch (e) { log(`gagal simpan state: ${e.message}`); }
+    } catch (e) { logErr(`gagal simpan state: ${e.message}`); }
   }, 500);
 }
 
@@ -60,6 +64,7 @@ function recordMigration(mig) {
   if (!already) {
     state.pending.push({ ...mig, dueAt: mig.migratedAt + cfg.trigger.entryDelayMin * 60_000 });
   }
+  log(`migrasi tercatat #${state.counters.migrations}: ${mig.symbol} ${mig.mint}${already ? ' (duplikat/sudah dilihat, tidak antre lagi)' : ` · evaluasi menit ke-${cfg.trigger.entryDelayMin}`}`);
   saveState();
 }
 
@@ -164,7 +169,7 @@ async function evaluationTick() {
       state.pending = state.pending.filter(p => p !== mig);
       await evaluateMigration(mig);
     }
-  } catch (e) { state.feed.lastError = e.message; log(`evaluasi error: ${e.message}`); }
+  } catch (e) { state.feed.lastError = e.message; logErr(`evaluasi error: ${e.message}`); }
   finally { evaluating = false; saveState(); }
 }
 
@@ -200,7 +205,7 @@ async function positionTick() {
         log(`jual parsial ${pos.symbol} ${decision.reason} proceeds ${sq.proceedsSol.toFixed(4)} SOL`);
       }
     }
-  } catch (e) { state.feed.lastError = e.message; log(`poll posisi error: ${e.message}`); }
+  } catch (e) { state.feed.lastError = e.message; logErr(`poll posisi error: ${e.message}`); }
   finally { pollingPositions = false; saveState(); }
 }
 
@@ -210,25 +215,38 @@ function connectPumpPortal() {
   let backoffSec = cfg.trigger.reconnectMinSec;
   const connect = () => {
     let ws;
-    try { ws = new WebSocket(url); } catch (e) { schedule(e); return; }
+    log(`PumpPortal WS menyambung ke ${cfg.trigger.pumpportalWsUrl}${key ? ' (dengan api-key dari env)' : ' (tanpa api-key)'}…`);
+    try { ws = new WebSocket(url); } catch (e) { logErr(`PumpPortal WS gagal dibuat: ${e.message}`); schedule(e); return; }
     ws.addEventListener('open', () => {
       state.feed.wsConnected = true; backoffSec = cfg.trigger.reconnectMinSec;
       ws.send(JSON.stringify({ method: 'subscribeMigration' }));
-      log('PumpPortal WS terhubung, subscribeMigration aktif');
+      log('PumpPortal WS terhubung, subscribeMigration terkirim');
       saveState();
     });
     ws.addEventListener('message', (ev) => {
       state.feed.wsMessages += 1;
       const mig = parseMigrationMessage(ev.data);
       if (mig) recordMigration(mig);
+      else if (state.feed.wsMessages === 1 || state.feed.wsMessages % 100 === 0) {
+        log(`PumpPortal WS pesan non-migrasi (total pesan ${state.feed.wsMessages}): ${String(ev.data).slice(0, 200)}`);
+      }
     });
-    ws.addEventListener('error', () => { state.feed.lastError = 'pumpportal_ws_error'; });
-    ws.addEventListener('close', () => { state.feed.wsConnected = false; schedule(); });
+    ws.addEventListener('error', (ev) => {
+      const detail = ev?.message || ev?.error?.message || 'pumpportal_ws_error';
+      state.feed.lastError = `pumpportal_ws_error: ${detail}`;
+      logErr(`PumpPortal WS error: ${detail}`);
+      saveState();
+    });
+    ws.addEventListener('close', (ev) => {
+      state.feed.wsConnected = false;
+      logErr(`PumpPortal WS tertutup code=${ev?.code ?? '?'} reason=${ev?.reason || '-'}`);
+      schedule();
+    });
   };
   const schedule = (e) => {
     state.feed.wsConnected = false;
     if (e) state.feed.lastError = e.message;
-    log(`PumpPortal WS putus, reconnect ${backoffSec}dtk`);
+    log(`PumpPortal WS putus, reconnect dalam ${backoffSec}dtk`);
     setTimeout(connect, backoffSec * 1000);
     backoffSec = Math.min(cfg.trigger.reconnectMaxSec, backoffSec * 2);
     saveState();
@@ -238,7 +256,7 @@ function connectPumpPortal() {
 
 function demo() {
   const s = freshState(cfg);
-  const candidate = { mint: 'DemoMint1111111111111111111111111111111111', symbol: 'DEMO', trigger: 'pumpportal_migration',
+  const candidate = { mint: DEMO_MINT, symbol: 'DEMO', trigger: 'pumpportal_migration',
     mayhem: null, liquiditySol: 67, migrationAgeMin: 90, bundlerPct: 3, devPct: 2, top10Pct: 30,
     largestWalletPct: 8, curveBuyers: 40, pc5mPct: 10, pc1mPct: 2, marketCapUsd: 60000,
     volume5mUsd: 5000, volume5mToMc: 0.08, sniperPct: 5, globalFeeSol: 12, holderCountGmgn: 200,
@@ -252,9 +270,11 @@ function demo() {
   const d1 = exitDecision(pos, 1.12, Date.now(), cfg);
   applyPartialSell(pos, rawFractionOf(pos.entryQuote.tokenAmountRaw, d1.fractionOfOriginal), 0.011, d1);
   const rec = finalizePosition(s, pos, 0.02, 'demo_close', Date.now(), cfg, { priceImpactPct: 0.7 });
+  console.log('=== DEMO SAJA — state demo terpisah di memori, TIDAK dicatat ke state bot ===');
   console.log(JSON.stringify({ demo: 'PASS', filterReasons: fr, securityReasons: sr,
     tpStep: d1.reason, netPct: Number(rec.netPct.toFixed(2)), exitPlan: exitPlanText(cfg) }, null, 2));
-  console.log(summaryText(s, cfg));
+  console.log(summaryText(s, cfg).split('\n').map(l => `[DEMO] ${l}`).join('\n'));
+  console.log('=== DEMO SELESAI — angka di atas bukan sampel bot ===');
 }
 function smoke() {
   console.log(JSON.stringify({ smoke: 'PASS', mode: 'PAPER dipaksa',
@@ -264,15 +284,40 @@ function smoke() {
     trade: cfg.trade, filter: cfg.filter }, null, 2));
 }
 
-const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+// Deteksi main yang tahan pm2: di bawah pm2 fork, process.argv[1] menunjuk
+// wrapper pm2 (ProcessContainerFork.js), bukan file ini — deteksi lama
+// (argv[1] === file ini) membuat blok main tidak pernah jalan di VPS:
+// proses online di pm2 tapi tanpa log, tanpa Mini App, tanpa WS.
+// pm2 menyetel env pm_id di proses anak; itu penanda main yang sah.
+// Import dari test (argv[1] = test/run.js, tanpa pm_id) tidak menjalankan main.
+export function isMainModule(argv = process.argv, env = process.env, moduleUrl = import.meta.url) {
+  const entry = argv[1] || '';
+  if (entry && moduleUrl === new URL(`file://${entry}`).href) return true;
+  if (env.pm_id !== undefined && env.pm_id !== '') return true;
+  return false;
+}
+const isMain = isMainModule();
 const arg = isMain ? process.argv[2] : '--imported';
 if (arg === '--demo') demo();
 else if (arg === '--smoke') smoke();
 else if (isMain) {
+  process.on('unhandledRejection', (e) => logErr(`unhandledRejection: ${e?.stack || e}`));
+  process.on('uncaughtException', (e) => {
+    logErr(`uncaughtException, proses keluar supaya pm2 restart terlihat: ${e?.stack || e}`);
+    process.exit(1);
+  });
+  state = loadState();
+  log(`startup pid=${process.pid} argv1=${process.argv[1] || '-'} pm_id=${process.env.pm_id ?? '-'} node=${process.version}`);
   log(`PAPER dipaksa, tanpa jalur live. Trigger migrasi pump.fun, entry menit ke-${cfg.trigger.entryDelayMin}, size ${cfg.trade.sizeSolPerTrade} SOL maks ${cfg.trade.maxOpenPositions} posisi, exit: ${exitPlanText(cfg)}`);
   log(`GMGN key ${gmgnEnabled() ? 'ada' : 'TIDAK ADA'} · Jupiter key ${jupiterEnabled() ? 'ada' : 'TIDAK ADA'} (key hanya dari .env VPS)`);
+  log(`state ${statePath}: migrasi ${state.counters.migrations} · dievaluasi ${state.counters.evaluated} · dibuka ${state.counters.opened} · tertutup ${state.closed.length} · posisi terbuka ${state.open.length} · antre evaluasi ${state.pending.length}`);
   startMiniApp(() => state, () => { state = resetState(cfg); saveState(); log('data direset dari Mini App'); }, cfg, log);
   connectPumpPortal();
   setInterval(evaluationTick, cfg.ops.evaluationTickSec * 1000);
   setInterval(positionTick, cfg.exit.positionPollSec * 1000);
+  const heartbeatSec = cfg.ops.heartbeatSec > 0 ? cfg.ops.heartbeatSec : 60;
+  setInterval(() => {
+    log(`heartbeat: WS ${state.feed.wsConnected ? 'terhubung' : 'PUTUS'} · pesan WS ${state.feed.wsMessages} · migrasi ${state.counters.migrations} · antre ${state.pending.length} · posisi terbuka ${state.open.length} · GMGN req ${state.feed.gmgnRequests} · Jupiter ${state.feed.jupiterOk} sah/${state.feed.jupiterFailed} gagal${state.feed.lastError ? ` · error terakhir: ${state.feed.lastError}` : ''}`);
+  }, heartbeatSec * 1000);
+  log(`startup selesai: Mini App port ${cfg.ops.miniappPort}, heartbeat tiap ${heartbeatSec}dtk`);
 }

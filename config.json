@@ -1,0 +1,153 @@
+{
+  "_keterangan": "SEMUA angka filter/trigger/security/trade/exit ada di file ini. Ubah di sini, restart bot, tanpa utak-atik kode. Provenance: [Riset] aturan skip hasil riset migrasi 17 Des 2026, [Kita] ambang/nilai awal buatan kita, [User] field yang diminta user. Field tidak terukur = skip untuk gerbang wajib.",
+  "exit": {
+    "_keterangan": "[User] koreksi: TP 30%, trigger TP 20% dan 10%, SL -20%. Tafsir [Kita]: tangga jual parsial di +10/+20/+30, fraksi tidak disebut user jadi dibagi rata. Menggantikan TP1000% dan trailing sebelumnya; trailing tetap ada di config tapi nonaktif.",
+    "positionPollSec": 3,
+    "_positionPollSec": "[User] pantau posisi tiap 2-5 detik; dipakai 3",
+    "stopLossPct": -20,
+    "_stopLossPct": "[User] hard SL -20%, jual semua sisa",
+    "tpLadder": [
+      {
+        "triggerPct": 10,
+        "sellFractionOfOriginal": 0.34
+      },
+      {
+        "triggerPct": 20,
+        "sellFractionOfOriginal": 0.33
+      },
+      {
+        "triggerPct": 30,
+        "sellFractionOfOriginal": 0.33
+      }
+    ],
+    "_tpLadder": "[User] trigger +10/+20/+30%; [Kita] fraksi 34/33/33 dari posisi awal",
+    "trailingEnabled": false,
+    "trailActivatePct": 10,
+    "trailDistancePct": 5,
+    "_trailing": "[User] sebelumnya trailing aktif sesudah +10% jarak 5%; dinonaktifkan oleh tafsir tangga TP, set trailingEnabled true untuk menghidupkan lagi bagi sisa sesudah tangga",
+    "maxHoldMin": 60,
+    "_maxHoldMin": "[Kita] maximum hold 60 menit dari riset migrasi"
+  },
+  "filter": {
+    "_keterangan": "Gerbang wajib, semua harus lolos. Field user: MC, liquidity, volume, umur, dev, bundler, sniper, top10, pc1m, pc5m.",
+    "_maxBundlerPct": "[Riset] bundler awal < 7,05%; di bot diukur proksi GMGN top_bundler_trader_percentage, definisinya belum tentu identik bundler awal on-chain",
+    "_maxDevPct": "[Riset] dev holding <= 10% (GMGN dev_team_hold_rate)",
+    "_maxLargestWalletPct": "[Kita] tidak ada satu wallet > 25% di luar vault pool, diukur RPC largest accounts ex base vault",
+    "_maxTop10Pct": "[Kita] top10 <= 50%, hanya ekstremnya yang terbukti",
+    "_minCurveBuyers": "[Kita] buyer curve >= 20; diukur proksi unique fee-payer transaksi mint sebelum migrasi (scan RPC dibatasi, berhenti begitu tercapai)",
+    "_minLiquiditySol": "[Riset] liquidity pembuka (initial quote reserve pool) >= 20 SOL",
+    "_minMigrationAgeMin": "[Riset] umur token saat migrasi >= 60 menit",
+    "_pc5m": "[Kita] pc5m entry menit ke-5 antara -20% dan +50%",
+    "_rejectMayhem": "[Riset] bukan Mayhem; flag Mayhem eksplisit jarang tersedia, gerbang liquidity SOL di bawah yang menangkapnya (74/75 di riset)",
+    "_requireMayhemKnown": "[Kita] false karena sumber data tidak selalu memberi flag Mayhem; true = semua skip sampai flag terukur",
+    "bundlerStrictLessThan": true,
+    "maxBundlerPct": 7.05,
+    "maxDevPct": 10,
+    "maxLargestWalletPct": 25,
+    "maxPc5mPct": 50,
+    "maxTop10Pct": 50,
+    "minCurveBuyers": 20,
+    "minLiquiditySol": 20,
+    "minMigrationAgeMin": 60,
+    "minPc5mPct": -20,
+    "rejectMayhem": true,
+    "requireMayhemKnown": false
+  },
+  "ops": {
+    "_gmgnPacingMs": "[Kita] jeda minimum antar request GMGN; migrasi rata-rata di bawah 1/menit",
+    "_solanaRpcUrl": "bisa ditimpa env SOLANA_RPC_URL di VPS",
+    "curveSignatureLimit": 300,
+    "curveTxBatchSize": 10,
+    "evaluationTickSec": 5,
+    "gmgnPacingMs": 1200,
+    "httpTimeoutMs": 10000,
+    "maxEvaluationsPerTick": 3,
+    "maxStoredClosed": 500,
+    "maxStoredMigrations": 1000,
+    "maxStoredSignals": 200,
+    "miniappPort": 8794,
+    "rpcTimeoutMs": 15000,
+    "solanaRpcUrl": "https://api.mainnet-beta.solana.com",
+    "stateFile": "data/state.json"
+  },
+  "paper": {
+    "_capitalSol": "[Kita] modal paper awal",
+    "_residualCostPct": "[Kita] biaya sisa jaringan/deviasi eksekusi di luar quote; fee pool/price impact sudah di quote Jupiter",
+    "capitalSol": 5,
+    "residualCostPct": 1
+  },
+  "security": {
+    "_allowedTokenPrograms": "SPL Token dan Token-2022; program lain = skip",
+    "_authority": "dicek RPC mint account DAN GMGN security; dua sumber tidak sepakat = skip",
+    "_keterangan": "Pemeriksaan wajib sebelum entry, gagal satu atau tidak terukur langsung skip.",
+    "_maxRoundtripLossPct": "label shadow dulu; isi angka untuk menjadikannya gerbang",
+    "_rejectToken2022Extensions": "[Kita] ekstensi yang bisa menghalangi/mengambil/membekukan transfer = skip",
+    "_requireSellQuoteProbe": "[Kita] sebelum entry, quote Jupiter jual kembali jumlah token hasil quote beli harus berhasil; gagal = dianggap tidak bisa dijual, skip",
+    "_tax": "[Kita] batas pajak token GMGN; di atas ini skip",
+    "allowedTokenPrograms": [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+    ],
+    "maxBuyTaxPct": 5,
+    "maxRoundtripLossPct": null,
+    "maxSellTaxPct": 5,
+    "rejectBlacklist": true,
+    "rejectHoneypot": true,
+    "rejectToken2022Extensions": [
+      "transferHook",
+      "permanentDelegate",
+      "defaultAccountState",
+      "transferFeeConfig",
+      "nonTransferable",
+      "confidentialTransferMint",
+      "pausableConfig"
+    ],
+    "rejectUnknownExtensions": true,
+    "requireCanSell": true,
+    "requireFreezeAuthorityRenounced": true,
+    "requireGmgnSecurity": true,
+    "requireMintAuthorityRenounced": true,
+    "requireSellQuoteProbe": true
+  },
+  "shadow": {
+    "_globalFeeSolMin": "GMGN total_fee dicatat; belum terbukti membedakan",
+    "_holderCountMin": "holder_count GMGN dicatat apa adanya, definisi balance>0 belum terverifikasi, bukan gerbang",
+    "_keterangan": "Label saja, BUKAN gerbang, sampai sampel paper membuktikan. null = tidak ada ambang.",
+    "_sniperPctMax": "GMGN top70_sniper_hold_rate dicatat; tumpang tindih bundler, belum terbukti terpisah",
+    "globalFeeSolMin": null,
+    "holderCountMin": null,
+    "marketCapUsdMax": null,
+    "marketCapUsdMin": null,
+    "pc1mPctMax": null,
+    "pc1mPctMin": null,
+    "sniperPctMax": null,
+    "volume5mToMcMin": null,
+    "volume5mUsdMin": null
+  },
+  "trade": {
+    "_dailyLossLimitSol": "[Kita] PnL hari ini <= -0,06 SOL: berhenti buka posisi baru hari itu",
+    "_dailyProfitLimitSol": "[Kita] PnL hari ini >= +0,09 SOL: berhenti buka posisi baru hari itu",
+    "_keterangan": "[Kita] nilai awal konservatif, bukan terbukti optimal",
+    "_maxSlippageBps": "[Kita] 100 bps = 1%, dikirim ke quote Jupiter",
+    "_maxTxCostSol": "[Kita] batas estimasi biaya satu round-trip (residual + 2x priority fee); estimasi di atas ini = skip entry",
+    "_priorityFeeSolPerTx": "[Kita] estimasi priority fee per transaksi paper, dipotong dari PnL tiap buy/sell parsial",
+    "dailyLossLimitSol": 0.06,
+    "dailyProfitLimitSol": 0.09,
+    "maxOpenPositions": 2,
+    "maxSlippageBps": 100,
+    "maxTxCostSol": 0.002,
+    "onePositionPerMint": true,
+    "priorityFeeSolPerTx": 0.0005,
+    "sizeSolPerTrade": 0.03
+  },
+  "trigger": {
+    "_entryDelayMin": "[Riset] entry dinilai di menit ke-5 sesudah pool buka, horizon ukur riset",
+    "_maxEntryLateSec": "[Kita] evaluasi terlambat lebih dari ini dari jadwal menit ke-5 = skip, tetap dicatat denominator",
+    "entryDelayMin": 5,
+    "maxEntryLateSec": 180,
+    "pumpportalWsUrl": "wss://pumpportal.fun/api/data",
+    "reconnectMaxSec": 120,
+    "reconnectMinSec": 5,
+    "source": "pumpportal_migration"
+  }
+}

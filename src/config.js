@@ -9,7 +9,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export function loadConfig(path = join(ROOT, 'config.json')) {
   const cfg = JSON.parse(readFileSync(path, 'utf8'));
   validateConfig(cfg);
-  if (process.env.SOLANA_RPC_URL?.trim()) cfg.ops.solanaRpcUrl = process.env.SOLANA_RPC_URL.trim();
+  if (process.env.SOLANA_RPC_URL?.trim()) { cfg.ops.solanaRpcUrl = process.env.SOLANA_RPC_URL.trim(); cfg.ops.rpcUrls = [cfg.ops.solanaRpcUrl]; }
   if (process.env.MINIAPP_PORT?.trim()) cfg.ops.miniappPort = Number(process.env.MINIAPP_PORT);
   return cfg;
 }

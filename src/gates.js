@@ -25,17 +25,26 @@ export function evaluateFilter(c, cfg) {
   return reasons;
 }
 
+// Gerbang statis: field yang nilainya tidak berubah sesudah migrasi
+// (mayhem, liquidity pembuka, umur saat migrasi). Hanya alasan TERUKUR
+// yang dikembalikan, supaya kandidat bisa ditolak lebih awal tanpa
+// menunggu menit ke-5 dan tanpa mengarang alasan tidak-terukur.
+export function evaluateStaticFilter(c, cfg) {
+  const f = cfg.filter, reasons = [];
+  if (c.mayhem === true && f.rejectMayhem) reasons.push('mayhem');
+  if (!miss(c.liquiditySol) && c.liquiditySol < f.minLiquiditySol) reasons.push(`liquidity_<${f.minLiquiditySol}SOL`);
+  if (!miss(c.migrationAgeMin) && c.migrationAgeMin < f.minMigrationAgeMin) reasons.push(`umur_migrasi_<${f.minMigrationAgeMin}mnt`);
+  return reasons;
+}
+
 export function evaluateSecurity(c, cfg) {
   const s = cfg.security, reasons = [], sec = c.security || {};
   if (s.requireGmgnSecurity && !sec.gmgnMeasured) reasons.push('security_gmgn_tidak_terukur');
-  if (s.rejectHoneypot) {
-    if (sec.honeypot == null) reasons.push('honeypot_tidak_terukur');
-    else if (sec.honeypot) reasons.push('honeypot');
-  }
-  if (s.requireCanSell) {
-    if (sec.canSell == null) reasons.push('can_sell_tidak_terukur');
-    else if (!sec.canSell) reasons.push('tidak_bisa_dijual');
-  }
+  // GMGN Solana: honeypot/can_sell field EVM, selalu 0 di Solana
+  // (101/101 record nyata). Tolak hanya flag positif; bisa-dijual
+  // dibuktikan probe quote jual Jupiter, bukan can_sell=0.
+  if (s.rejectHoneypot && sec.honeypot) reasons.push('honeypot');
+  if (s.requireCanSell && sec.canNotSell) reasons.push('tidak_bisa_dijual');
   if (s.rejectBlacklist && sec.blacklist) reasons.push('blacklist');
   if (miss(sec.buyTaxPct)) reasons.push('buy_tax_tidak_terukur');
   else if (sec.buyTaxPct > s.maxBuyTaxPct) reasons.push(`buy_tax_>${s.maxBuyTaxPct}%`);
@@ -90,7 +99,8 @@ export function shadowLabels(c, cfg) {
 export function evaluateTrade(state, cfg, now = Date.now()) {
   const t = cfg.trade, reasons = [];
   if (state.open.length >= t.maxOpenPositions) reasons.push('posisi_penuh');
-  if (state.balanceSol < t.sizeSolPerTrade) reasons.push('saldo_paper_kurang');
+  const reserved = (state.open || []).reduce((a, p) => a + (p.sizeSol || 0), 0);
+  if (state.balanceSol - reserved < t.sizeSolPerTrade) reasons.push('saldo_paper_kurang');
   if (state.pnlTodaySol <= -Math.abs(t.dailyLossLimitSol)) reasons.push('batas_rugi_harian');
   if (state.pnlTodaySol >= Math.abs(t.dailyProfitLimitSol)) reasons.push('batas_profit_harian');
   const estCost = estimatedRoundtripCostSol(cfg);

@@ -51,14 +51,15 @@
     "minMigrationAgeMin": 60,
     "minPc5mPct": -20,
     "rejectMayhem": true,
-    "requireMayhemKnown": false
+    "requireMayhemKnown": false,
+    "_earlyStatic": "mayhem/liquidity pembuka/umur migrasi statis: ditolak lebih awal begitu terukur gagal, tanpa menunggu menit ke-5; ambang sama, definisi tidak berubah"
   },
   "ops": {
     "_gmgnPacingMs": "[Kita] jeda minimum antar request GMGN; migrasi rata-rata di bawah 1/menit",
     "_solanaRpcUrl": "bisa ditimpa env SOLANA_RPC_URL di VPS",
-    "curveSignatureLimit": 300,
+    "curveSignatureLimit": 1000,
     "curveTxBatchSize": 10,
-    "evaluationTickSec": 5,
+    "evaluationTickSec": 1,
     "gmgnPacingMs": 1200,
     "httpTimeoutMs": 10000,
     "maxEvaluationsPerTick": 3,
@@ -70,7 +71,21 @@
     "solanaRpcUrl": "https://api.mainnet-beta.solana.com",
     "stateFile": "data/state.json",
     "heartbeatSec": 60,
-    "_heartbeatSec": "[Kita] log heartbeat status feed/funnel tiap sekian detik supaya log pm2 tidak pernah kosong diam-diam"
+    "_heartbeatSec": "[Kita] log heartbeat status feed/funnel tiap sekian detik supaya log pm2 tidak pernah kosong diam-diam",
+    "_evaluationTickSec": "[Kita] tick evaluasi 1 detik (sebelumnya 5), evaluasi paralel evalConcurrency",
+    "evalConcurrency": 3,
+    "_evalConcurrency": "[Kita] maks evaluasi menit-ke-5 paralel; request GMGN tetap antre serial dengan pacing",
+    "prefetchConcurrency": 2,
+    "_prefetchConcurrency": "[Kita] maks prefetch statis paralel saat migrasi tercatat",
+    "curveSignaturePages": 3,
+    "_curveSignature": "[Kita] paginasi signature mundur maks 3 halaman x1000 untuk mencapai era pra-migrasi",
+    "rpcUrls": [
+      "https://api.mainnet-beta.solana.com",
+      "https://solana-rpc.publicnode.com"
+    ],
+    "_rpcUrls": "failover RPC publik pada 429/5xx; SOLANA_RPC_URL di env menimpa daftar ini",
+    "wsWatchdogSec": 900,
+    "_wsWatchdogSec": "[Kita] tidak ada pesan WS selama ini = anggap putus diam-diam, reconnect"
   },
   "paper": {
     "_capitalSol": "[Kita] modal paper awal",
@@ -109,7 +124,8 @@
     "requireFreezeAuthorityRenounced": true,
     "requireGmgnSecurity": true,
     "requireMintAuthorityRenounced": true,
-    "requireSellQuoteProbe": true
+    "requireSellQuoteProbe": true,
+    "_canSell": "GMGN Solana: honeypot/can_sell field EVM selalu 0 (terverifikasi 101 record nyata), can_sell=0 bukan tidak-bisa-dijual. Tolak flag positif honeypot/can_not_sell/blacklist; bisa-dijual dibuktikan probe quote jual Jupiter"
   },
   "shadow": {
     "_globalFeeSolMin": "GMGN total_fee dicatat; belum terbukti membedakan",

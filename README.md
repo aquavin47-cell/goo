@@ -14,7 +14,11 @@ utak-atik kode. Provenance tiap angka ditulis di config:
 
 1. Trigger: PumpPortal `subscribeMigration` (gratis, satu WebSocket).
    **Semua migrasi dicatat sebagai denominator**, termasuk yang skip.
-2. Menit ke-5 sesudah migrasi, kandidat dinilai:
+2. Saat migrasi tercatat, field statis di-prefetch (GMGN info, mint
+   security, buyer curve) selagi menunggu. Yang gagal gerbang statis
+   terukur (Mayhem, liquidity pembuka, umur migrasi) ditolak lebih
+   awal dengan ambang yang sama — definisi tidak berubah, funnel
+   terbaca lebih cepat. Sisanya dinilai di menit ke-5:
    - Filter wajib: bukan Mayhem, liquidity pembuka ≥20 SOL, umur saat
      migrasi ≥60 menit, bundler <7,05% (proksi GMGN
      `top_bundler_trader_percentage`, definisi belum tentu identik
@@ -22,8 +26,10 @@ utak-atik kode. Provenance tiap angka ditulis di config:
      >25% di luar vault pool (RPC), buyer curve ≥20 (proksi unique
      fee-payer transaksi mint sebelum migrasi, scan RPC dibatasi),
      pc5m −20% s.d. +50%. Tidak terukur = skip.
-   - Security wajib, gagal satu langsung skip: honeypot, can_sell,
-     blacklist, pajak token (GMGN security), mint/freeze authority
+   - Security wajib, gagal satu langsung skip: flag positif
+     honeypot/can_not_sell/blacklist, pajak token (GMGN security;
+     `can_sell` GMGN adalah field EVM yang di Solana selalu 0, jadi
+     bisa-dijual dibuktikan probe quote jual Jupiter), mint/freeze authority
      renounced (RPC + GMGN harus sepakat), program token dikenal,
      ekstensi Token-2022 berisiko/tidak dikenal ditolak.
    - Trade config: maks posisi, nominal, slippage quote, batas rugi dan
@@ -66,7 +72,9 @@ pm2 start src/index.js --name migrasi
 pm2 logs migrasi --lines 30 --nostream | grep -a migrasi
 ```
 Mini App read-only di port 8794 (config `ops.miniappPort`), reset data
-dengan mengetik RESET. Tanpa GMGN key semua kandidat skip tidak terukur
+dengan mengetik RESET. Versi state naik ke `migrasi-paper-2` pada
+perbaikan 17 Des 2026 malam (semantik security + hitungan tolak yang
+salah), jadi deploy-nya memulai sampel bersih dari nol otomatis. Tanpa GMGN key semua kandidat skip tidak terukur
 (denominator tetap jalan); tanpa Jupiter key tidak ada posisi dibuka.
 
 Log pm2 harus langsung berisi baris `[migrasi … WIB] startup …`,

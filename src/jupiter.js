@@ -20,14 +20,14 @@ async function decimalsOf(mint, apiKey, fetchImpl, timeoutMs) {
   if (!Number.isInteger(d) || d < 0 || d > 18) throw new Error('desimal mint tidak terukur');
   decimalsCache.set(mint, d); return d;
 }
-export async function jupiterQuote({ mint, side, sizeSol, tokenAmountRaw = null, cfg, env = process.env, fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
+export async function jupiterQuote({ mint, side, sizeSol, tokenAmountRaw = null, decimals: decimalsHint = null, cfg, env = process.env, fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
   const base = { side, at: now, source: 'jupiter_quote' };
   if (!jupiterEnabled(env)) return { ...base, ok: false, skipped: 'tanpa_key' };
   if (now < cooldownUntil) return { ...base, ok: false, skipped: 'cooldown', error: 'cooldown sesudah 401/429' };
   const apiKey = String(env.JUPITER_API_KEY).trim();
   const timeoutMs = cfg?.ops?.httpTimeoutMs || 10000;
   try {
-    const decimals = await decimalsOf(mint, apiKey, fetchImpl, timeoutMs);
+    const decimals = Number.isInteger(decimalsHint) ? decimalsHint : await decimalsOf(mint, apiKey, fetchImpl, timeoutMs);
     const amountRaw = side === 'entry' ? String(Math.round(sizeSol * 1e9)) : String(tokenAmountRaw);
     if (!/^\d+$/.test(amountRaw) || BigInt(amountRaw) <= 0n) throw new Error('amount quote tidak valid');
     const params = new URLSearchParams({
@@ -51,11 +51,11 @@ export async function jupiterQuote({ mint, side, sizeSol, tokenAmountRaw = null,
 }
 // Probe bisa-dijual sebelum entry: quote beli lalu quote jual kembali
 // jumlah token yang sama. Gagal jual = skip (honeypot/tidak likuid).
-export async function entryWithSellProbe({ mint, cfg, env, fetchImpl, now = Date.now() } = {}) {
-  const entry = await jupiterQuote({ mint, side: 'entry', sizeSol: cfg.trade.sizeSolPerTrade, cfg, env, fetchImpl, now });
+export async function entryWithSellProbe({ mint, decimals = null, cfg, env, fetchImpl, now = Date.now() } = {}) {
+  const entry = await jupiterQuote({ mint, side: 'entry', sizeSol: cfg.trade.sizeSolPerTrade, decimals, cfg, env, fetchImpl, now });
   if (!entry.ok) return { ok: false, stage: 'entry_quote', entry };
   if (!cfg.security.requireSellQuoteProbe) return { ok: true, entry, probe: null, roundtripLossPct: null };
-  const probe = await jupiterQuote({ mint, side: 'exit', tokenAmountRaw: entry.tokenAmountRaw, cfg, env, fetchImpl, now });
+  const probe = await jupiterQuote({ mint, side: 'exit', tokenAmountRaw: entry.tokenAmountRaw, decimals: entry.decimals, cfg, env, fetchImpl, now });
   if (!probe.ok) return { ok: false, stage: 'sell_probe', entry, probe };
   const roundtripLossPct = (1 - probe.proceedsSol / cfg.trade.sizeSolPerTrade) * 100;
   if (cfg.security.maxRoundtripLossPct != null && roundtripLossPct > cfg.security.maxRoundtripLossPct) {

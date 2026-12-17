@@ -8,13 +8,13 @@ export function dayKey(ts = Date.now()) {
 }
 export function freshState(cfg, now = Date.now()) {
   return {
-    version: 'migrasi-paper-1', balanceSol: cfg.paper.capitalSol,
+    version: 'migrasi-paper-2', balanceSol: cfg.paper.capitalSol,
     paperCapitalSol: cfg.paper.capitalSol, realizedPnlSol: 0,
     pnlTodaySol: 0, tradesToday: 0, dayKey: dayKey(now),
     open: [], closed: [], signals: [], migrations: [], pending: [],
     seenMints: {},
-    counters: { migrations: 0, evaluated: 0, filterPassed: 0, securityPassed: 0, opened: 0, rejects: {}, byTrigger: {} },
-    feed: { wsConnected: false, wsMessages: 0, lastMigrationAt: null, lastError: null,
+    counters: { migrations: 0, evaluated: 0, earlyRejected: 0, duplicates: 0, filterPassed: 0, securityPassed: 0, opened: 0, rejects: {}, byTrigger: {} },
+    feed: { wsConnected: false, wsMessages: 0, lastWsMessageAt: null, lastMigrationAt: null, lastError: null,
       gmgnRequests: 0, jupiterOk: 0, jupiterFailed: 0, jupiterLastError: null },
     lastResetAt: null,
   };
@@ -57,13 +57,14 @@ let seq = 0;
 export function openPosition(state, { candidate, entryQuote, roundtripLossPct = null, now = Date.now() }, cfg) {
   if (cfg.trade.onePositionPerMint && state.open.some(p => p.mint === candidate.mint)) return null;
   if (state.open.length >= cfg.trade.maxOpenPositions) return null;
-  if (state.balanceSol < cfg.trade.sizeSolPerTrade) return null;
+  const reserved = state.open.reduce((a, x) => a + (x.sizeSol || 0), 0);
+  if (state.balanceSol - reserved < cfg.trade.sizeSolPerTrade) return null;
   const pos = {
     id: `${now}-${++seq}`, mint: candidate.mint, symbol: candidate.symbol,
     openedAt: now, sizeSol: cfg.trade.sizeSolPerTrade, entry: candidate,
     entryQuote: { tokenAmount: entryQuote.tokenAmount, tokenAmountRaw: entryQuote.tokenAmountRaw,
       impliedSolPerToken: entryQuote.impliedSolPerToken, router: entryQuote.router,
-      priceImpactPct: entryQuote.priceImpactPct ?? null },
+      priceImpactPct: entryQuote.priceImpactPct ?? null, decimals: entryQuote.decimals ?? null },
     roundtripLossPct, remainingRaw: entryQuote.tokenAmountRaw, proceedsSol: 0,
     sells: [], tpStepsDone: [], peakMultiple: 1, lastMultiple: 1, trailingActive: false, exitPending: null,
   };

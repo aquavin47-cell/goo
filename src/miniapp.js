@@ -18,7 +18,7 @@ export function summaryText(state, cfg, ts = Date.now()) {
   const lines = [
     `Migrasi Paper pump.fun — ${when} WIB`,
     `Saldo paper: ${fmt(state.balanceSol)} SOL · modal ${fmt(state.paperCapitalSol)} SOL · PnL total ${fmt(state.realizedPnlSol)} SOL · hari ini ${fmt(state.pnlTodaySol)} SOL (${state.tradesToday} trade)`,
-    `Denominator: migrasi tercatat ${c.migrations} · dievaluasi menit ke-${cfg.trigger.entryDelayMin} ${c.evaluated} · lolos filter ${c.filterPassed} · lolos security ${c.securityPassed} · dibuka ${c.opened} · menunggu evaluasi ${state.pending.length}`,
+    `Denominator: migrasi tercatat ${c.migrations} · dievaluasi ${c.evaluated} (statis lebih awal ${c.earlyRejected || 0}, sisanya menit ke-${cfg.trigger.entryDelayMin}) · duplikat ${c.duplicates || 0} · lolos filter ${c.filterPassed} · lolos security ${c.securityPassed} · dibuka ${c.opened} · menunggu evaluasi ${state.pending.length}`,
     `Tolak terbanyak: ${rejects || '-'}`,
     `Trade tertutup: ${s.closed} (menang ${s.wins} / kalah ${s.losses}) · win rate ${s.wr == null ? '–' : fmt(s.wr, 1) + '%'}`,
     `Expectancy: ${pct(s.expectancyPct)}/trade · median ${pct(s.medianPct)}${s.withoutTop3Pct != null ? ` · tanpa 3 terbaik ${pct(s.withoutTop3Pct)}` : ''}`,
@@ -96,7 +96,7 @@ function render(){ if(!data)return; const s=data.stats,c=data.counters;
  +card('Posisi terbuka',data.open.length)+card('Migrasi tercatat',c.migrations)+'</div>'
  +'<h3>Denominator</h3><div class="row">migrasi '+c.migrations+' · dievaluasi '+c.evaluated
  +' · lolos filter '+c.filterPassed+' · lolos security '+c.securityPassed+' · dibuka '+c.opened
- +' · menunggu '+data.pending+'<br>tolak: '+esc(Object.entries(c.rejects||{}).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>k+'='+v).join(', ')||'-')
+ +' · menunggu '+data.pending+' · tolak awal statis '+(c.earlyRejected||0)+' · duplikat '+(c.duplicates||0)+'<br>tolak: '+esc(Object.entries(c.rejects||{}).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>k+'='+v).join(', ')||'-')
  +'<br>feed PumpPortal '+(data.feed.wsConnected?'terhubung':'putus')+' · GMGN '+data.feed.gmgnRequests+' request'
  +(data.feed.lastError?'<br><span class="neg">error terakhir: '+esc(data.feed.lastError)+'</span>':'')+'</div>'
  +'<h3>Hasil per trigger</h3>'+(s.byTrigger.map(b=>'<div class="row"><b>'+esc(b.trigger)+'</b>'

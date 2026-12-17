@@ -1,8 +1,8 @@
 import assert from 'node:assert';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CONFIG } from '../src/config.js';
-import { evaluateFilter, evaluateSecurity, evaluateTrade, estimatedRoundtripCostSol } from '../src/gates.js';
-import { parseGmgnInfo, parseGmgnSecurity, parseDexPair, parseMintAccount, largestWalletPctFromAccounts } from '../src/data.js';
+import { evaluateFilter, evaluateStaticFilter, evaluateSecurity, evaluateTrade, estimatedRoundtripCostSol } from '../src/gates.js';
+import { parseGmgnInfo, parseGmgnSecurity, parseDexPair, parseMintAccount, largestWalletPctFromAccounts, fetchCurveBuyers, rpcCall, _resetDataForTest } from '../src/data.js';
 import { entryWithSellProbe, _resetJupiterForTest } from '../src/jupiter.js';
 import { freshState, normalizeState, DEMO_MINT, openPosition, exitDecision, applyPartialSell, rawFractionOf, finalizePosition, stats } from '../src/paper.js';
 import { summaryText, MINIAPP_PAGE } from '../src/miniapp.js';
@@ -15,7 +15,7 @@ const good = () => ({ mint: 'X'.repeat(40), symbol: 'GOOD', trigger: 'pumpportal
   liquiditySol: 67, migrationAgeMin: 90, bundlerPct: 3, devPct: 2, top10Pct: 30,
   largestWalletPct: 8, curveBuyers: 40, pc5mPct: 10, pc1mPct: 2, marketCapUsd: 60000,
   volume5mUsd: 5000, volume5mToMc: 0.08, sniperPct: 5, globalFeeSol: 12, holderCountGmgn: 200,
-  security: { gmgnMeasured: true, honeypot: false, canSell: true, blacklist: false,
+  security: { gmgnMeasured: true, honeypot: false, canNotSell: false, canSellRaw: false, blacklist: false,
     buyTaxPct: 0, sellTaxPct: 0, renouncedMintGmgn: true, renouncedFreezeGmgn: true,
     mintAuthorityRpc: null, freezeAuthorityRpc: null,
     tokenProgram: cfg.security.allowedTokenPrograms[0], extensions: [] } });
@@ -48,8 +48,7 @@ ok('filter lolos dan tiap gerbang menolak', () => {
 ok('security wajib gagal satu skip', () => {
   assert.deepEqual(evaluateSecurity(good(), cfg), []);
   const muts = [
-    c => c.security.honeypot = true, c => c.security.canSell = false,
-    c => c.security.honeypot = null, c => c.security.mintAuthorityRpc = 'abc',
+    c => c.security.honeypot = true, c => c.security.canNotSell = true, c => c.security.mintAuthorityRpc = 'abc',
     c => c.security.renouncedFreezeGmgn = false, c => c.security.sellTaxPct = 99,
     c => c.security.tokenProgram = 'ProgramLain', c => c.security.extensions = ['transferHook'],
     c => c.security.extensions = ['ekstensiAneh'], c => c.security.gmgnMeasured = false,
@@ -78,8 +77,10 @@ ok('parser GMGN info/security', () => {
   assert.equal(info.liquiditySol, 67.4);
   assert.equal(info.bundlerPct, 3);
   assert.ok(Math.abs(info.pc5mPct - 50) < 0.01);
-  const sec = parseGmgnSecurity({ honeypot: 0, can_sell: 1, renounced_mint: 1, renounced_freeze_account: 1, buy_tax: '0', sell_tax: '0' });
-  assert.equal(sec.honeypot, false); assert.equal(sec.canSell, true);
+  // Bentuk nyata GMGN Solana: honeypot/can_sell/blacklist selalu 0.
+  const sec = parseGmgnSecurity({ honeypot: 0, can_sell: 0, can_not_sell: 0, blacklist: 0, renounced_mint: true, renounced_freeze_account: true, buy_tax: '0.01', sell_tax: '0' });
+  assert.equal(sec.honeypot, false); assert.equal(sec.canNotSell, false);
+  assert.equal(sec.canSellRaw, false); assert.equal(sec.buyTaxPct, 1);
 });
 ok('parser DexScreener dan mint RPC', () => {
   const dex = parseDexPair({ pairs: [{ baseToken: { address: 'MINT', symbol: 'D' }, quoteToken: { symbol: 'SOL' },
@@ -95,6 +96,9 @@ ok('parser DexScreener dan mint RPC', () => {
 ok('parse pesan migrasi', () => {
   const m = parseMigrationMessage(JSON.stringify({ mint: 'A'.repeat(40), symbol: 'MIG', txType: 'migrate' }));
   assert.equal(m.trigger, 'pumpportal_migration');
+  // is_mayhem_mode=false BUKAN mayhem (bug lama: cari kata di JSON).
+  assert.equal(parseMigrationMessage({ mint: 'A'.repeat(40), txType: 'migrate', is_mayhem_mode: false }).mayhem, false);
+  assert.equal(parseMigrationMessage({ mint: 'A'.repeat(40), txType: 'migrate', is_mayhem_mode: true }).mayhem, true);
   assert.equal(parseMigrationMessage(JSON.stringify({ mint: 'A'.repeat(40), txType: 'buy' })), null);
   assert.equal(parseMigrationMessage('bukan json'), null);
 });
@@ -179,4 +183,62 @@ ok('tidak ada jalur live di src', () => {
     for (const b of banned) assert.ok(!text.includes(b), `${f} mengandung ${b}`);
   }
 });
+
+ok('security GMGN Solana nyata: can_sell=0 tidak menolak semua', () => {
+  const c = good();
+  c.security = { ...c.security, ...parseGmgnSecurity({ honeypot: 0, can_sell: 0, can_not_sell: 0,
+    blacklist: 0, renounced_mint: true, renounced_freeze_account: true, buy_tax: '0', sell_tax: '0' }) };
+  assert.deepEqual(evaluateSecurity(c, cfg), []);
+  c.security.canNotSell = true;
+  assert.ok(evaluateSecurity(c, cfg).includes('tidak_bisa_dijual'));
+});
+ok('mayhem/liquidity/umur statis dan quote non-SOL', () => {
+  const base = { symbol: 'X', total_supply: '1000000000', creation_timestamp: 1000,
+    migrated_timestamp: 1000 + 7200, price: { price: '0.00006' }, stat: {},
+    pool: { initial_quote_reserve: '67.4', quote_symbol: 'SOL' }, launchpad_platform: 'Pump.fun' };
+  assert.equal(parseGmgnInfo(base).mayhem, false);
+  assert.equal(parseGmgnInfo({ ...base, launchpad_platform: 'pump_mayhem' }).mayhem, true);
+  // Pool quote USDC: initial_quote_reserve bukan SOL, tidak boleh lolos.
+  assert.equal(parseGmgnInfo({ ...base, pool: { initial_quote_reserve: '12349007', quote_symbol: 'USDC' } }).liquiditySol, null);
+  // Umur dari timestamp GMGN, bukan waktu terima WS yang terlambat.
+  assert.equal(parseGmgnInfo(base, (1000 + 99999) * 1000).migrationAgeMin, 120);
+  assert.deepEqual(evaluateStaticFilter({ mayhem: false, liquiditySol: 67, migrationAgeMin: 30 }, cfg),
+    ['umur_migrasi_<60mnt']);
+  assert.deepEqual(evaluateStaticFilter({ mayhem: null, liquiditySol: null, migrationAgeMin: null }, cfg), []);
+});
+await (async () => {
+  // Buyer curve: halaman pertama penuh transaksi pasca-migrasi,
+  // paginasi mundur harus mencapai era pra-migrasi.
+  _resetDataForTest();
+  const migSec = 2000000;
+  const page1 = Array.from({ length: 1000 }, (_, i) => ({ signature: 'post' + i, blockTime: migSec + 100 - (i % 50), err: null }));
+  const page2 = Array.from({ length: 30 }, (_, i) => ({ signature: 'pre' + i, blockTime: migSec - 100 - i, err: null }));
+  let sigCalls = 0;
+  const fetchImpl = async (url, init) => {
+    const payload = JSON.parse(init.body);
+    if (Array.isArray(payload)) {
+      return { ok: true, json: async () => payload.map(x => ({ id: x.id,
+        result: { transaction: { message: { accountKeys: ['buyer' + x.params[0].slice(3)] } } } })) };
+    }
+    sigCalls += 1;
+    return { ok: true, json: async () => ({ result: sigCalls === 1 ? page1 : page2 }) };
+  };
+  const buyers = await fetchCurveBuyers('MINT', migSec * 1000, { cfg, fetchImpl });
+  assert.equal(buyers, 20); // berhenti di target minCurveBuyers
+  assert.equal(sigCalls, 2);
+  n += 1; console.log('PASS buyer curve paginasi pra-migrasi');
+})();
+await (async () => {
+  // RPC failover: endpoint pertama 429, kedua menjawab.
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) return { ok: false, status: 429, json: async () => ({}) };
+    return { ok: true, json: async () => ({ result: 'sah' }) };
+  };
+  assert.equal(await rpcCall('getHealth', [], { cfg, fetchImpl }), 'sah');
+  assert.equal(calls, 2);
+  n += 1; console.log('PASS RPC failover 429');
+})();
+
 console.log(`\n${n} check PASS`);
